@@ -1,5 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './App.css';
+import {
+  type GeminiModelInfo,
+  callGeminiGenerateContent,
+  fetchGeminiModels,
+  formatTokenLimit,
+  sanitizeApiKey,
+} from './services/geminiApi';
 
 // ─────────────────────────────────────────────
 // Agnes AI Configuration
@@ -9,15 +16,29 @@ const AGNES_CHAT_MODEL = import.meta.env.VITE_AGNES_CHAT_MODEL || 'agnes-2.0-fla
 // Built-in key injected at CI build time (not in source code)
 const BUILTIN_KEY: string = import.meta.env.VITE_AGNES_API_KEY || '';
 
+const SYSTEM_PROMPT =
+  '你是一位專業的行政助理與戰略分析師。使用者會提供一份會議逐字稿，請依照指定的 Markdown 格式輸出分析報告，使用繁體中文 (zh-TW)，保持專業、簡潔的語氣。';
+
+const STORAGE_KEYS = {
+  history: 'meeting_history_v2',
+  provider: 'meeting_ai_provider',
+  geminiApiKey: 'meeting_gemini_api_key',
+  geminiModel: 'meeting_gemini_model',
+} as const;
+
 // ─────────────────────────────────────────────
 // Types
 // ─────────────────────────────────────────────
+type AIProvider = 'agnes' | 'gemini';
+
 interface MeetingRecord {
   id: string;
   date: string;
   duration: number;
   transcript: string;
   summary: string;
+  provider?: AIProvider;
+  model?: string;
 }
 
 // Web Speech API is accessed via window at runtime; typed as any to avoid lib.dom coverage gaps.
@@ -37,8 +58,7 @@ async function callAgnesChat(apiKey: string, userMessage: string): Promise<strin
       messages: [
         {
           role: 'system',
-          content:
-            '你是一位專業的行政助理與戰略分析師。使用者會提供一份會議逐字稿，請依照指定的 Markdown 格式輸出分析報告，使用繁體中文 (zh-TW)，保持專業、簡潔的語氣。',
+          content: SYSTEM_PROMPT,
         },
         {
           role: 'user',
@@ -99,24 +119,48 @@ ${rawTranscript}
 請確保排版優雅，適合在高階主管會議後直接閱讀。`;
 }
 
+function getInitialStatus(provider: AIProvider): string {
+  if (provider === 'gemini') {
+    return '✨ 請輸入 Google AI Studio API Key，系統將自動同步最新可用模型。';
+  }
+  return BUILTIN_KEY
+    ? '✅ 內建 API Key 已就緒，選擇語言後即可開始會議。'
+    : '✨ 系統已就緒，請切換至 Google AI Studio 或設定 Agnes API Key。';
+}
+
 // ─────────────────────────────────────────────
 // App Component
 // ─────────────────────────────────────────────
 const App: React.FC = () => {
+  const [aiProvider, setAiProvider] = useState<AIProvider>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.provider);
+    return saved === 'gemini' ? 'gemini' : 'agnes';
+  });
+  const [geminiApiKey, setGeminiApiKey] = useState<string>(
+    () => localStorage.getItem(STORAGE_KEYS.geminiApiKey) || ''
+  );
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [geminiModels, setGeminiModels] = useState<GeminiModelInfo[]>([]);
+  const [selectedGeminiModel, setSelectedGeminiModel] = useState<string>(
+    () => localStorage.getItem(STORAGE_KEYS.geminiModel) || ''
+  );
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsSyncedAt, setModelsSyncedAt] = useState<string | null>(null);
+
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [view, setView] = useState<'current' | 'history'>('current');
   const [history, setHistory] = useState<MeetingRecord[]>(() => {
-    const saved = localStorage.getItem('meeting_history_v2');
+    const saved = localStorage.getItem(STORAGE_KEYS.history);
     return saved ? JSON.parse(saved) : [];
   });
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [analysisResult, setAnalysisResult] = useState<string>('');
-  const [status, setStatus] = useState<string>(
-    BUILTIN_KEY
-      ? '✅ 內建 API Key 已就緒，選擇語言後即可開始會議。'
-      : '✨ 系統已就緒，請填入 Agnes API Key 並開始會議。'
-  );
+  const [status, setStatus] = useState<string>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.provider);
+    return getInitialStatus(saved === 'gemini' ? 'gemini' : 'agnes');
+  });
   const [duration, setDuration] = useState(0);
   const [speechLang, setSpeechLang] = useState('zh-TW');
   const [showResultToast, setShowResultToast] = useState(false);
@@ -128,8 +172,9 @@ const App: React.FC = () => {
   const SEGMENT_WARN_TIME = 3 * 60; // Warn at 3 minutes
   const analysisPanelRef = useRef<HTMLDivElement>(null);
   const modalShownRef = useRef<boolean>(false);
+  const manualSyncAbortRef = useRef<AbortController | null>(null);
 
-  // Effective key: always use built-in key
+  // Effective Agnes key: always use built-in key
   const effectiveKey = BUILTIN_KEY;
 
   // Refs
@@ -138,6 +183,101 @@ const App: React.FC = () => {
   const timerRef = useRef<number | null>(null);
   const liveTranscriptRef = useRef<string>('');
   const isRecordingRef = useRef<boolean>(false);
+
+  // ── Dynamically fetch latest models from Google AI Studio ──
+  const syncGeminiModels = useCallback(async (apiKey: string, signal?: AbortSignal) => {
+    const cleanKey = sanitizeApiKey(apiKey);
+    if (!cleanKey) return;
+
+    setIsLoadingModels(true);
+    setModelsError(null);
+
+    try {
+      const models = await fetchGeminiModels(cleanKey, signal);
+      if (signal?.aborted) return;
+
+      setGeminiModels(models);
+      setModelsSyncedAt(
+        new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+      );
+
+      if (models.length === 0) {
+        setSelectedGeminiModel('');
+        setModelsError('未找到支援文字摘要 (generateContent) 的 Gemini 模型。');
+      } else {
+        setSelectedGeminiModel((prev) => {
+          const next = models.some((m) => m.id === prev) ? prev : models[0].id;
+          localStorage.setItem(STORAGE_KEYS.geminiModel, next);
+          return next;
+        });
+      }
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (signal?.aborted) return;
+      setGeminiModels([]);
+      setModelsSyncedAt(null);
+      setModelsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoadingModels(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (aiProvider !== 'gemini') return;
+    if (!sanitizeApiKey(geminiApiKey)) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void syncGeminiModels(geminiApiKey, controller.signal);
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [aiProvider, geminiApiKey, syncGeminiModels]);
+
+  const handleManualSyncModels = () => {
+    if (!sanitizeApiKey(geminiApiKey)) {
+      setModelsError('請先輸入 Google AI Studio API Key。');
+      return;
+    }
+    manualSyncAbortRef.current?.abort();
+    const controller = new AbortController();
+    manualSyncAbortRef.current = controller;
+    void syncGeminiModels(geminiApiKey, controller.signal);
+  };
+
+  const handleProviderChange = (nextProvider: AIProvider) => {
+    setAiProvider(nextProvider);
+    localStorage.setItem(STORAGE_KEYS.provider, nextProvider);
+    if (!isRecording && !isProcessing && !analysisResult) {
+      setStatus(getInitialStatus(nextProvider));
+    }
+  };
+
+  const handleGeminiKeyChange = (nextKey: string) => {
+    setGeminiApiKey(nextKey);
+    localStorage.setItem(STORAGE_KEYS.geminiApiKey, nextKey);
+    if (!sanitizeApiKey(nextKey)) {
+      manualSyncAbortRef.current?.abort();
+      setGeminiModels([]);
+      setModelsError(null);
+      setModelsSyncedAt(null);
+      setIsLoadingModels(false);
+    }
+  };
+
+  const handleGeminiModelChange = (nextModel: string) => {
+    setSelectedGeminiModel(nextModel);
+    localStorage.setItem(STORAGE_KEYS.geminiModel, nextModel);
+  };
+
+  const activeModelName =
+    aiProvider === 'gemini' ? selectedGeminiModel || '未選擇模型' : AGNES_CHAT_MODEL;
+  const selectedGeminiModelInfo = geminiModels.find((m) => m.id === selectedGeminiModel);
 
   // ── Auto-scroll to analysis result when analysis completes ──
   // The toast state update here is intentional to provide visual feedback
@@ -164,43 +304,61 @@ const App: React.FC = () => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const saveToHistory = (transcript: string, summary: string) => {
+  const saveToHistory = (
+    transcript: string,
+    summary: string,
+    provider: AIProvider,
+    model: string
+  ) => {
     const newRecord: MeetingRecord = {
       id: Date.now().toString(),
       date: new Date().toLocaleString('zh-TW'),
       duration,
       transcript,
       summary,
+      provider,
+      model,
     };
     const updated = [newRecord, ...history];
     setHistory(updated);
-    localStorage.setItem('meeting_history_v2', JSON.stringify(updated));
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(updated));
   };
 
   const deleteHistoryItem = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     const updated = history.filter((item) => item.id !== id);
     setHistory(updated);
-    localStorage.setItem('meeting_history_v2', JSON.stringify(updated));
+    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(updated));
   };
 
   const resetAll = () => {
     if (!confirm('確定要重置所有資料嗎？這將清除所有歷史紀錄與設定。')) return;
-    localStorage.removeItem('meeting_history_v2');
+    manualSyncAbortRef.current?.abort();
+    localStorage.removeItem(STORAGE_KEYS.history);
+    localStorage.removeItem(STORAGE_KEYS.provider);
+    localStorage.removeItem(STORAGE_KEYS.geminiApiKey);
+    localStorage.removeItem(STORAGE_KEYS.geminiModel);
     setHistory([]);
+    setAiProvider('agnes');
+    setGeminiApiKey('');
+    setShowGeminiKey(false);
+    setGeminiModels([]);
+    setSelectedGeminiModel('');
+    setIsLoadingModels(false);
+    setModelsError(null);
+    setModelsSyncedAt(null);
     setLiveTranscript('');
+    liveTranscriptRef.current = '';
     setAnalysisResult('');
     setDuration(0);
     setView('current');
     setHasStoppedOnce(false);
-    setStatus(BUILTIN_KEY
-      ? '✅ 內建 API Key 已就緒，選擇語言後即可開始會議。'
-      : '✨ 系統已就緒，請填入 Agnes API Key 並開始會議。'
-    );
+    setStatus(getInitialStatus('agnes'));
   };
 
   const loadHistoryItem = (item: MeetingRecord) => {
     setLiveTranscript(item.transcript);
+    liveTranscriptRef.current = item.transcript;
     setAnalysisResult(item.summary);
     setDuration(item.duration);
     setView('current');
@@ -222,10 +380,31 @@ const App: React.FC = () => {
 
   const exportToPDF = () => window.print();
 
+  const validateProviderReady = (): boolean => {
+    if (aiProvider === 'gemini') {
+      if (!sanitizeApiKey(geminiApiKey)) {
+        setModalMessage('請先在左側輸入 Google AI Studio API Key。');
+        return false;
+      }
+      if (!selectedGeminiModel) {
+        setModalMessage('尚未載入可用的 Gemini 模型。請確認 API Key 是否正確，或點擊「🔄 同步模型」。');
+        return false;
+      }
+      return true;
+    }
+
+    if (!BUILTIN_KEY) {
+      setModalMessage(
+        'Agnes AI API Key 未設定。請前往 GitHub Actions Secrets 設定 VITE_AGNES_API_KEY，或切換至 Google AI Studio 並輸入您的 API Key。'
+      );
+      return false;
+    }
+    return true;
+  };
+
   // ── Speech Recognition (STT) ───────────────
   const startRecording = () => {
-    if (!BUILTIN_KEY) {
-      setModalMessage('API Key 未設定。請前往 GitHub Actions Secrets 設定 VITE_AGNES_API_KEY。');
+    if (!validateProviderReady()) {
       return;
     }
 
@@ -358,28 +537,52 @@ const App: React.FC = () => {
     }
 
     setLiveTranscript(capturedTranscript);
-    await processWithAgnes(capturedTranscript);
+    await analyzeTranscript(capturedTranscript);
   };
 
-  const processWithAgnes = async (transcript: string) => {
+  const analyzeTranscript = async (transcript: string) => {
+    if (!validateProviderReady()) {
+      return;
+    }
+
+    const providerAtRun = aiProvider;
+    const modelAtRun = providerAtRun === 'gemini' ? selectedGeminiModel : AGNES_CHAT_MODEL;
+
     setIsProcessing(true);
     setHasStoppedOnce(true);
-    setStatus('🤖 Agnes AI 正在分析您的會議逐字稿...');
+    setStatus(
+      providerAtRun === 'gemini'
+        ? `✨ Google AI Studio (${modelAtRun}) 正在分析您的會議逐字稿...`
+        : '🤖 Agnes AI 正在分析您的會議逐字稿...'
+    );
 
     try {
       const prompt = buildSummaryPrompt(transcript);
-      const result = await callAgnesChat(effectiveKey, prompt);
+      const result =
+        providerAtRun === 'gemini'
+          ? await callGeminiGenerateContent(geminiApiKey, modelAtRun, SYSTEM_PROMPT, prompt)
+          : await callAgnesChat(effectiveKey, prompt);
       setAnalysisResult(result);
-      setStatus(`✅ 分析完成 (agnes-2.0-flash)｜${new Date().toLocaleTimeString('zh-TW')}`);
-      saveToHistory(transcript, result);
+      setStatus(`✅ 分析完成 (${modelAtRun})｜${new Date().toLocaleTimeString('zh-TW')}`);
+      saveToHistory(transcript, result, providerAtRun, modelAtRun);
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : String(err);
-      console.error('Agnes API Error:', err);
+      console.error('AI Analysis Error:', err);
       setStatus(`❌ 分析失敗：${errorMessage}`);
-      setAnalysisResult(`## ❌ 分析失敗\n\n${errorMessage}\n\n請確認您的 Agnes API Key 是否正確。`);
+      const hint =
+        providerAtRun === 'gemini'
+          ? '請確認 Google AI Studio API Key 是否正確，或點擊同步按鈕切換其他最新可用模型。'
+          : '請確認您的 Agnes API Key 是否正確。';
+      setAnalysisResult(`## ❌ 分析失敗\n\n${errorMessage}\n\n${hint}`);
     } finally {
       setIsProcessing(false);
     }
+  };
+
+  const handleReanalyze = () => {
+    const text = liveTranscript.trim();
+    if (!text || isRecording || isProcessing) return;
+    void analyzeTranscript(text);
   };
 
   // ── UI ─────────────────────────────────────
@@ -389,27 +592,148 @@ const App: React.FC = () => {
       <aside className="sidebar glass-card">
         <header className="app-header">
           <h1>🎙️ MeetingSummary Pro</h1>
-          <p>Powered by Agnes AI · agnes-2.0-flash</p>
+          <p>
+            Powered by {aiProvider === 'gemini' ? 'Google AI Studio' : 'Agnes AI'} · {activeModelName}
+          </p>
         </header>
 
-        {/* API Key Status & Language Config */}
+        {/* AI Provider, Dynamic Model & Language Config */}
         <div className="api-config-wrapper">
           <div className="api-config">
-            {BUILTIN_KEY && (
-              <div className="key-badge-area">
-                <span className="key-badge">🔐 API Key 已內建</span>
+            <label className="config-label" htmlFor="ai-provider">
+              AI 服務供應商
+            </label>
+            <select
+              id="ai-provider"
+              value={aiProvider}
+              onChange={(e) => handleProviderChange(e.target.value as AIProvider)}
+              className="provider-select"
+              disabled={isRecording || isProcessing}
+              title="選擇 AI 服務供應商"
+            >
+              <option value="agnes">🤖 Agnes AI（內建）</option>
+              <option value="gemini">✨ Google AI Studio (Gemini)</option>
+            </select>
+
+            {aiProvider === 'agnes' ? (
+              <>
+                {BUILTIN_KEY && (
+                  <div className="key-badge-area">
+                    <span className="key-badge">🔐 API Key 已內建</span>
+                  </div>
+                )}
+                {!BUILTIN_KEY && (
+                  <div className="key-input-area">
+                    <p className="key-warning">⚠️ 請在 GitHub Actions Secrets 設定 VITE_AGNES_API_KEY</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="gemini-config-group">
+                <div className="config-label-row">
+                  <label className="config-label" htmlFor="gemini-api-key">
+                    Google AI Studio API Key
+                  </label>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="api-key-link"
+                  >
+                    取得 Key ↗
+                  </a>
+                </div>
+                <div className="key-input-row">
+                  <input
+                    id="gemini-api-key"
+                    type={showGeminiKey ? 'text' : 'password'}
+                    value={geminiApiKey}
+                    onChange={(e) => handleGeminiKeyChange(e.target.value)}
+                    placeholder="貼上 AIza... API Key"
+                    className="api-key-input"
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={isRecording || isProcessing}
+                  />
+                  <button
+                    type="button"
+                    className="key-toggle-btn"
+                    onClick={() => setShowGeminiKey((prev) => !prev)}
+                    title={showGeminiKey ? '隱藏 API Key' : '顯示 API Key'}
+                    aria-label={showGeminiKey ? '隱藏 API Key' : '顯示 API Key'}
+                  >
+                    {showGeminiKey ? '🙈' : '👁️'}
+                  </button>
+                </div>
+
+                <div className="config-label-row">
+                  <label className="config-label" htmlFor="gemini-model">
+                    AI 模型（即時同步）
+                  </label>
+                  <button
+                    type="button"
+                    className={`sync-models-btn ${isLoadingModels ? 'loading' : ''}`}
+                    onClick={handleManualSyncModels}
+                    disabled={isLoadingModels || !sanitizeApiKey(geminiApiKey) || isRecording || isProcessing}
+                    title="向 Google AI Studio 重新抓取最新可用模型清單"
+                  >
+                    <span className="sync-icon">🔄</span>
+                    {isLoadingModels ? '同步中...' : '同步模型'}
+                  </button>
+                </div>
+
+                <select
+                  id="gemini-model"
+                  value={selectedGeminiModel}
+                  onChange={(e) => handleGeminiModelChange(e.target.value)}
+                  className="provider-select"
+                  disabled={
+                    isLoadingModels || geminiModels.length === 0 || isRecording || isProcessing
+                  }
+                  title="選擇 Google AI Studio 模型"
+                >
+                  {!sanitizeApiKey(geminiApiKey) ? (
+                    <option value="">請先輸入 API Key 以載入最新模型</option>
+                  ) : isLoadingModels ? (
+                    <option value="">正在向 Google AI Studio 同步模型...</option>
+                  ) : geminiModels.length === 0 ? (
+                    <option value="">尚無可用模型</option>
+                  ) : (
+                    geminiModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.displayName} ({model.id})
+                      </option>
+                    ))
+                  )}
+                </select>
+
+                {modelsError && <p className="models-error">⚠️ {modelsError}</p>}
+
+                {!modelsError && geminiModels.length > 0 && (
+                  <div className="model-meta-box">
+                    <span className="model-sync-status">
+                      ✅ 已同步 {geminiModels.length} 款模型
+                      {modelsSyncedAt ? ` · ${modelsSyncedAt}` : ''}
+                    </span>
+                    {selectedGeminiModelInfo?.inputTokenLimit && (
+                      <span className="model-token-badge">
+                        Context: {formatTokenLimit(selectedGeminiModelInfo.inputTokenLimit)}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-            {!BUILTIN_KEY && (
-              <div className="key-input-area">
-                <p className="key-warning">⚠️ 請在 GitHub Actions Secrets 設定 VITE_AGNES_API_KEY</p>
-              </div>
-            )}
+
+            <label className="config-label" htmlFor="speech-lang">
+              語音辨識語言
+            </label>
             <select
               id="speech-lang"
               value={speechLang}
               onChange={(e) => setSpeechLang(e.target.value)}
               className="provider-select"
+              disabled={isRecording}
               title="語音辨識語言"
             >
               <option value="zh-TW">🇹🇼 繁體中文</option>
@@ -419,7 +743,9 @@ const App: React.FC = () => {
             </select>
           </div>
           <p className="privacy-note">
-            🔒 語音在瀏覽器本地辨識，僅文字摘要請求傳送至 Agnes AI
+            {aiProvider === 'gemini'
+              ? '🔒 語音在瀏覽器本地辨識，API Key 僅存於本機，文字摘要請求直接傳送至 Google AI Studio'
+              : '🔒 語音在瀏覽器本地辨識，僅文字摘要請求傳送至 Agnes AI'}
           </p>
         </div>
 
@@ -452,7 +778,9 @@ const App: React.FC = () => {
         </div>
 
         <footer className="app-footer">
-          <p>© 2026 MeetingSummary Pro · Agnes AI · Web Speech API</p>
+          <p>
+            © 2026 MeetingSummary Pro · {aiProvider === 'gemini' ? 'Google AI Studio' : 'Agnes AI'} · Web Speech API
+          </p>
           <button onClick={resetAll} className="reset-btn" title="重置系統">
             🔄 Reset
           </button>
@@ -485,6 +813,16 @@ const App: React.FC = () => {
                 <div className="panel-header">
                   <h3>📝 Live Transcript</h3>
                   <div className="export-actions">
+                    {liveTranscript && !isRecording && (
+                      <button
+                        onClick={handleReanalyze}
+                        disabled={isProcessing}
+                        title="使用目前選擇的模型重新生成摘要"
+                        className="icon-btn"
+                      >
+                        ✨ 重新分析
+                      </button>
+                    )}
                     <button onClick={exportToMarkdown} title="Export Markdown" className="icon-btn">
                       📄 MD
                     </button>
@@ -498,10 +836,10 @@ const App: React.FC = () => {
                     <div className="empty-state-guide">
                       <h4>📘 使用說明</h4>
                       <ol>
-                        <li>確認 <strong>API Key</strong> 狀態（已內建或自行輸入）</li>
+                        <li>選擇 <strong>AI 服務供應商</strong>（Agnes AI 或 Google AI Studio）</li>
+                        <li>若使用 Google AI Studio，貼上 API Key 即會自動同步最新可用模型</li>
                         <li>選擇語音辨識語言</li>
-                        <li>點擊 <strong>▶ Start Meeting</strong> 開始錄音</li>
-                        <li>說話內容將即時轉換為逐字稿</li>
+                        <li>點擊 <strong>▶ Start Meeting</strong> 開始錄音，說話內容將即時轉換為逐字稿</li>
                         <li>點擊 <strong>⏹ Stop &amp; Analyze</strong> 生成 AI 摘要</li>
                       </ol>
                       <p className="tip">💡 需使用 Chrome / Edge 瀏覽器，並允許麥克風存取。</p>
@@ -518,13 +856,16 @@ const App: React.FC = () => {
               {/* Analysis Result Panel */}
               <section ref={analysisPanelRef} className="summary-panel glass-card">
                 <div className="panel-header">
-                  <h3>🤖 Agnes Analysis</h3>
+                  <h3>{aiProvider === 'gemini' ? '✨ Gemini Analysis' : '🤖 Agnes Analysis'}</h3>
                 </div>
                 <div className="scroll-area">
                   <div className="summary-content">
                     {isProcessing && (
                       <div className="loading-spinner">
-                        <span className="spinner-icon">⚙️</span> Agnes AI 正在生成會議摘要...
+                        <span className="spinner-icon">⚙️</span>{' '}
+                        {aiProvider === 'gemini'
+                          ? `Google AI Studio (${selectedGeminiModel}) 正在生成會議摘要...`
+                          : 'Agnes AI 正在生成會議摘要...'}
                       </div>
                     )}
                     {!isProcessing && !analysisResult && (
@@ -557,7 +898,7 @@ const App: React.FC = () => {
                         <div className="history-info">
                           <span className="history-date">{item.date}</span>
                           <span className="history-meta">
-                            agnes-2.0-flash · {formatTime(item.duration)}
+                            {item.model || AGNES_CHAT_MODEL} · {formatTime(item.duration)}
                           </span>
                         </div>
                         <button
