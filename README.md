@@ -61,18 +61,22 @@ MeetingSummary/
 ├── scripts/        # Build scripts (PWA icon generation)
 ├── src/            # Application source code
 │   ├── assets/     # Images and icons
+│   ├── services/   # Gemini REST API & dynamic model discovery
 │   ├── App.css     # Main styles
 │   ├── App.tsx     # Main application component
 │   └── main.tsx    # Entry point
 ├── wiki/           # Knowledge Base (Entities & Concepts)
 ├── raw/            # Source transcripts and meeting notes
-├── .env.example    # Environment variables template
-├── DEV_LOG.md      # Development history (PDCA)
-└── SKILL.md        # Development workflow guide
+├── ROADMAP.md      # Prioritized roadmap & Acceptance Criteria
+├── HANDOFF.md      # Engineering & AI-agent handoff guide
+└── DEV_LOG.md      # Development history (PDCA / RCA / CAPA)
 ```
 
-## 🧠 Project Brain (Wiki)
-This project uses the [LLM Wiki Pattern](wiki/concepts/llm-wiki.md) to maintain a compounding knowledge base.
+## 🧠 Project Governance & Brain (Wiki)
+This project uses the [LLM Wiki Pattern](wiki/concepts/llm-wiki.md) and PDCA governance:
+- [Project Roadmap & Acceptance Criteria](ROADMAP.md)
+- [Engineering Handoff Guide](HANDOFF.md)
+- [Development Log (PDCA)](DEV_LOG.md)
 - [Wiki Index](wiki/index.md)
 - [Governance & Schema](wiki/SCHEMA.md)
 

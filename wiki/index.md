@@ -19,3 +19,8 @@ The rules and workflows for this wiki.
 
 ### [Log](log.md)
 The timeline of this project's evolution.
+
+### Project Governance & Continuity
+*   [ROADMAP.md](../ROADMAP.md): Four-phase stabilization & Native Audio multimodal roadmap with Acceptance Criteria.
+*   [HANDOFF.md](../HANDOFF.md): Developer & AI-agent handoff guide, guardrails, and pre-push checklist.
+*   [DEV_LOG.md](../DEV_LOG.md): Full PDCA / RCA / CAPA engineering history.

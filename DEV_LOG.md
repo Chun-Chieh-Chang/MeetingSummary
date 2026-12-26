@@ -1193,3 +1193,36 @@ git show HEAD:src/App.tsx | head -15
 - **Preventive**：新增 Reset 按鈕方便使用者快速恢復初始狀態；「繼續錄音」功能保留逐字稿內容，無需重新開始。
 
 ---
+
+## [2026-12-26] - Feat & Audit: Google AI Studio Dynamic Model Sync, Recording/STT Deep Audit & Roadmap/Handoff Governance
+
+### 🎯 Objective
+1. 解決固定模型清單無法跟上 Google AI Studio 模型頻繁更迭的問題，實作「動態列舉當前最新可用模型」並保留既有 Agnes AI 雙供應商切換能力。
+2. 全面健檢專案「錄音 → 逐字稿轉換 → AI 摘要 → 本機儲存 → PWA 部署」全鏈路是否存在漏字、卡點或執行期崩潰風險，釐清錄音與大模型的整合深度，並建立具備明確驗收標準（Acceptance Criteria）的 `ROADMAP.md` 與專案交接文件 `HANDOFF.md`。
+
+### ✅ Task List
+- [x] 建立 `src/services/geminiApi.ts`：透過原生 REST `fetch` 呼叫 `GET /v1beta/models`（支援 `nextPageToken` 自動分頁與 `x-goog-api-key` Header），即時列舉使用者 API Key 可用的所有最新 Gemini 模型。
+- [x] 實作動態模型篩選與智慧排序（`sortGeminiModels`）：僅保留支援 `generateContent` 的 `gemini-*` 文字摘要模型，排除 `embedding`、`imagen`、`veo`、`tts`、`native-audio`、`image`、`live`、`robotics` 等非摘要端點，並將 `-latest` 滾動別名與最新版本排於最前。
+- [x] 更新 `src/App.tsx` 與 `src/App.css`：新增供應商切換（Agnes AI 內建 vs Google AI Studio）、本機 `localStorage` API Key 輸入框（附顯示/隱藏切換）、防抖自動同步、「🔄 同步模型」按鈕、Context Window 顯示、下架模型自動 fallback，以及「✨ 重新分析」按鈕。
+- [x] 通過 `npm run validate`、`npm run lint`、`npm run build` 及分頁篩選排序單元驗證，推送 Commit `c9ae157` 並確認 GitHub Actions (`#51866642556`) 成功部署至 GitHub Pages。
+- [x] 完成錄音與逐字稿轉換全鏈路深度健檢，識別出 12 項潛在風險與架構瓶頸（涵蓋 `SpeechRecognition` 非同步停止掉字、權限錯誤死迴圈、缺乏新會議入口、4 分鐘計時器過期閉包、Android 疊字、`localStorage` 配額覆蓋摘要、螢幕休眠斷線、API 無逾時取消、未實作原生音訊直傳大模型等）。
+- [x] 建立 [`ROADMAP.md`](ROADMAP.md)：將待修復與升級項目按 MECE 原則劃分為 Phase 1 (P0) ～ Phase 4 (P2)，逐項定義可驗證的驗收標準（Acceptance Criteria）與全域發布門檻（Global DoD）。
+- [x] 建立 [`HANDOFF.md`](HANDOFF.md)：整理專案現況快照、CI `validate` 守門限制、`localStorage` 鍵值規範、關鍵檔案地圖與下一棒執行順序。
+
+### 🔍 Analysis (RCA - Root Cause Analysis)
+1. **模型選單過時問題**：Google AI Studio 持續推出新世代模型（如 Gemini 2.5 / 3 系列與 `-latest` 別名）並定期淘汰舊版 Preview/Snapshot；若在前端寫死模型陣列，不僅無法即時使用最新模型，當舊模型下架回傳 `404` 時亦會導致系統故障。
+2. **錄音與逐字稿狀態機風險（Audit Findings）**：
+   - **停止瞬間掉字**：`SpeechRecognition.stop()` 為非同步結算，原 `stopRecording()` 同步讀取 `liveTranscriptRef.current`，導致仍在 `isFinal === false` 的最後一句話直接遺失。
+   - **致命錯誤背景死迴圈**：`recognition.onerror` 遇到 `not-allowed` 或 `audio-capture` 時未將 `isRecordingRef.current` 歸為 `false` 也未清除計時器，導致 `onend` 無限重試 `recognition.start()`。
+   - **流程與閉包陷阱**：`hasStoppedOnce` 變為 `true` 後無「開始新會議」按鈕；分段計時器在 `setSegmentTimer` updater 內執行副作用且捕獲過期閉包（導致自動停止時 `duration` 存為 `0`），且 `3:01~3:59` 倒數顯示 `剩餘 0 分鐘`。
+   - **錄音尚未與大模型原生多模態直連**：先前遷移 Agnes AI 時因該 API 不支援音訊輸入，移除了 `MediaRecorder`（commit `b7aec83`），退化為「瀏覽器 `Web Speech API` 轉純文字 → 純文字送大模型」，大模型無法直接聽音辨識或進行真實聲紋語者分離。
+
+### 🛡️ CAPA (Corrective and Preventive Actions)
+- **Corrective**：
+  - 已上線 Google AI Studio 動態模型探索服務（`src/services/geminiApi.ts`），確保每次開啟或點擊同步皆與官方當前最新模型清單保持一致，並在舊模型失效時自動 fallback 至最新可用模型。
+  - 將全部 12 項穩定性風險與「音訊直傳 Gemini 多模態整合」結構化寫入 [`ROADMAP.md`](ROADMAP.md)，每項均綁定明確的 Given/When/Then 驗收標準。
+- **Preventive**：
+  - 建立 [`HANDOFF.md`](HANDOFF.md) 明確記載 `npm run validate` 守門限制（禁止在 `src/App.tsx` 引入 `GoogleGenerativeAI` 字串）、RWD 雙欄結構守則與 Pre-push 必跑檢查清單，確保後續迭代與跨階段交接零認知落差。
+
+---
+
