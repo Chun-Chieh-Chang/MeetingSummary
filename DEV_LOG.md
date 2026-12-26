@@ -1262,5 +1262,33 @@ git show HEAD:src/App.tsx | head -15
 
 ---
 
+## [2026-12-26] - Archive: Session Closeout Snapshot (v3.0 Stabilization & Dynamic Models)
+
+### 📦 Session Summary
+- **Baseline → Archived Code HEAD**：`b7aec83` → `d0073f1`
+- **Session Commits**：
+  1. `c9ae157` — `feat(ai): add Google AI Studio provider with dynamic model discovery`
+  2. `8f1d07f` — `docs: add ROADMAP.md with acceptance criteria, HANDOFF.md, and update DEV_LOG.md`
+  3. `be83ad8` — `feat(core): complete Roadmap Phases 1-4 fixes, Native Audio direct-to-Gemini, and Agnes 3.0+ dynamic model sync`
+  4. `d0073f1` — `feat(ux,ci): add live mic level meter, editable transcript, unit test suite, and sync v3.0 docs`
+
+### ✅ Closeout Verification
+- `npm run validate`：通過
+- `npm run lint`：0 Error / 0 Warning
+- `npm test`：4 suites / 11 tests 全數通過
+- `npm run build`：`tsc -b && vite build` 成功；PWA `dist/sw.js` 9 項唯一預快取資源＋Gemini `NetworkOnly`
+- 文件內部相對連結掃描：8 份 Markdown 文件 0 斷連
+- GitHub Pages 部署：`#51870628195` 成功（`https://chun-chieh-chang.github.io/MeetingSummary/`）
+- CORS Preflight 實測：Agnes `/v1/models`（HTTP 204）與 Google AI Studio `/upload/v1beta/files`（HTTP 200）皆正常放行
+
+### ⏭️ Next Session / Field Verification Checklist
+- [ ] 線上實機驗證 Agnes 3.0 動態模型同步與摘要產出
+- [ ] 線上實機驗證 Google AI Studio 原生音訊錄製（音量條、備份下載、聲紋語者分離）與音訊檔上傳（≤15MB `inline_data` / >15MB Files API）
+- [ ] Android Chrome 實測防疊字、Screen Wake Lock、4 分鐘自動暫停與 PDF 單欄列印
+- [ ] Agnes 後台為內建 `VITE_AGNES_API_KEY` 設定 HTTP Referrer 白名單（`chun-chieh-chang.github.io`）與每日配額上限；視需求清理舊 Secret `VITE_AGNES_CHAT_MODEL`
+
+---
+
+
 
 

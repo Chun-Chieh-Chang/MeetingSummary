@@ -1,6 +1,7 @@
 # 🤝 MeetingSummary Pro — 專案交接文件 (HANDOFF)
 
-> **最後更新**：2026-12-26 (Asia/Taipei)  
+> **最後更新 / 封存日期**：2026-12-26 (Asia/Taipei)  
+> **Session 狀態**：✅ 已複查封存（Code Baseline: `d0073f1`，CI Run `#51870628195` 全綠）  
 > **當前分支**：`main`  
 > **線上環境**：`https://chun-chieh-chang.github.io/MeetingSummary/`  
 > **關聯文件**：[ROADMAP.md](ROADMAP.md) ｜ [DEV_LOG.md](DEV_LOG.md) ｜ [README.md](README.md) ｜ [Wiki Index](wiki/index.md)
