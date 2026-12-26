@@ -33,9 +33,9 @@ flowchart LR
   2. `stopRecording` 加入 `isStopping` 過渡鎖定狀態，等待 `onend`（含安全 fallback timeout，例如 800ms）讓瀏覽器完成最後一次 `isFinal` 結算。
   3. 若 `onend` 或逾時後仍有殘留的 `interimTranscriptRef.current`，自動將其併入最終逐字稿，並在結束後完整解除 `onresult` / `onerror` / `onend` 綁定。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-1.1.1**：連續說話不作停頓（畫面上僅有 `[暫時辨識文字]`）並立即點擊 `⏹ Stop & Analyze`，文字**不會消失**也不會跳出「未偵測到任何語音內容」，且能完整送交 AI 分析。
-  - [ ] **AC-1.1.2**：已講完兩句話、正在講第三句時點擊停止，最終逐字稿與送入 AI Prompt 的內容均完整包含第三句。
-  - [ ] **AC-1.1.3**：停止錄音進入 `Analyzing...` 後，不會再有任何延遲的 `onresult` 事件改動 `liveTranscript`，快速連點按鈕亦不會重複觸發錄音或分析。
+  - [x] **AC-1.1.1**：連續說話不作停頓（畫面上僅有 `[暫時辨識文字]`）並立即點擊 `⏹ Stop & Analyze`，文字**不會消失**也不會跳出「未偵測到任何語音內容」，且能完整送交 AI 分析。
+  - [x] **AC-1.1.2**：已講完兩句話、正在講第三句時點擊停止，最終逐字稿與送入 AI Prompt 的內容均完整包含第三句。
+  - [x] **AC-1.1.3**：停止錄音進入 `Analyzing...` 後，不會再有任何延遲的 `onresult` 事件改動 `liveTranscript`，快速連點按鈕亦不會重複觸發錄音或分析。
 
 ---
 
@@ -46,9 +46,9 @@ flowchart LR
   2. 發生致命錯誤時，立即呼叫內部清理函式：將 `isRecordingRef.current` 與 `isRecording` 設為 `false`、清除所有 `setInterval` 計時器、解除 `recognitionRef` 事件並顯示對應排障指引（區分權限被拒 vs 找不到麥克風硬體 vs 網路連線失敗）。
   3. 新增元件卸載（`useEffect` unmount）清理機制，確保釋放麥克風與計時器。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-1.2.1**：在瀏覽器封鎖麥克風權限下點擊 `▶ Start Meeting`，系統彈出權限指引、按鈕立即恢復為未錄音狀態、計時器維持 `0:00` 不跳動，且 Console 無重複 `recognition.start()` 迴圈錯誤。
-  - [ ] **AC-1.2.2**：無實體麥克風或麥克風遭其他程式獨佔（`audio-capture`）時，立即中止錄音狀態並提示檢查音訊輸入裝置。
-  - [ ] **AC-1.2.3**：錄音中途拔除麥克風或關閉網路，系統能安全停止計時並**完整保留已辨識出的逐字稿**，不丟失既有文字。
+  - [x] **AC-1.2.1**：在瀏覽器封鎖麥克風權限下點擊 `▶ Start Meeting`，系統彈出權限指引、按鈕立即恢復為未錄音狀態、計時器維持 `0:00` 不跳動，且 Console 無重複 `recognition.start()` 迴圈錯誤。
+  - [x] **AC-1.2.2**：無實體麥克風或麥克風遭其他程式獨佔（`audio-capture`）時，立即中止錄音狀態並提示檢查音訊輸入裝置。
+  - [x] **AC-1.2.3**：錄音中途拔除麥克風或關閉網路，系統能安全停止計時並**完整保留已辨識出的逐字稿**，不丟失既有文字。
 
 ---
 
@@ -59,9 +59,9 @@ flowchart LR
   2. 點擊 `🎙️ Continue Recording` 時，保留並**累加**既有 `duration`（不再歸零），且新舊段落之間自動加入換行或分段標記。
   3. 從 `History` 載入歷史紀錄時標記為檢視狀態（或明確提供「以此紀錄繼續錄音」vs「開始新會議」），避免誤覆寫或誤串接。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-1.3.1**：完成第一場會議摘要後，點擊「新會議」即可清空當前畫面並回到 `▶ Start Meeting` 初始狀態，且 `History` 紀錄與 Google AI Studio API Key 均完好保留。
-  - [ ] **AC-1.3.2**：第一段錄音 `1:20` 停止後，點擊 `🎙️ Continue Recording` 再錄 `0:40`，計時器從 `1:20` 繼續累計至 `2:00`，儲存至歷史紀錄的總時長為 `2:00`。
-  - [ ] **AC-1.3.3**：在 `History` 點開舊會議檢視後，使用者能清楚開始新會議，不會在無預警下將新語音混入舊會議逐字稿。
+  - [x] **AC-1.3.1**：完成第一場會議摘要後，點擊「新會議」即可清空當前畫面並回到 `▶ Start Meeting` 初始狀態，且 `History` 紀錄與 Google AI Studio API Key 均完好保留。
+  - [x] **AC-1.3.2**：第一段錄音 `1:20` 停止後，點擊 `🎙️ Continue Recording` 再錄 `0:40`，計時器從 `1:20` 繼續累計至 `2:00`，儲存至歷史紀錄的總時長為 `2:00`。
+  - [x] **AC-1.3.3**：在 `History` 點開舊會議檢視後，使用者能清楚開始新會議，不會在無預警下將新語音混入舊會議逐字稿。
 
 ---
 
@@ -76,8 +76,8 @@ flowchart LR
   2. 分段達 4 分鐘上限時改為 **「自動暫停錄音（Pause Segment）」**（保留逐字稿與累計時長，不自動呼叫 AI API），讓使用者自主選擇點擊「🎙️ 繼續錄音」或「✨ 立即分析摘要」。
   3. 剩餘時間小於 60 秒時改以秒數精確顯示（例如 `⚠️ 本段剩餘 45 秒`）。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-1.4.1**：在 `<React.StrictMode>` 下連續錄音達分段警示時間（3:00 起），倒數文字精確顯示剩餘秒數（如 `剩餘 59 秒`...`剩餘 1 秒`），不再出現 `剩餘 0 分鐘`。
-  - [ ] **AC-1.4.2**：連續錄音達 4:00 自動分段暫停時，不會未經同意自動發送 AI API 請求；使用者可立即點擊「繼續錄音」無縫接續下一段，或點擊「分析摘要」送出，且歷史紀錄儲存的總時長與實際錄音秒數完全一致。
+  - [x] **AC-1.4.1**：在 `<React.StrictMode>` 下連續錄音達分段警示時間（3:00 起），倒數文字精確顯示剩餘秒數（如 `剩餘 59 秒`...`剩餘 1 秒`），不再出現 `剩餘 0 分鐘`。
+  - [x] **AC-1.4.2**：連續錄音達 4:00 自動分段暫停時，不會未經同意自動發送 AI API 請求；使用者可立即點擊「繼續錄音」無縫接續下一段，或點擊「分析摘要」送出，且歷史紀錄儲存的總時長與實際錄音秒數完全一致。
 
 ---
 
@@ -87,8 +87,8 @@ flowchart LR
   1. 以 `committedTranscriptRef` 統一管理跨重啟已確認文本；當 `onend` 觸發自動重啟前，若 `interimTranscriptRef.current` 有未結算內容，先安全刷入 `committedTranscriptRef`。
   2. 針對行動端瀏覽器（Android Chrome）實作單輪重啟模式（`continuous = false` 搭配 `onend` 無縫自動續接）或前後綴重疊比對去重演算法，消除累積式重複字串。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-1.5.1**：在 Android Chrome 實機（或模擬累積式 `SpeechRecognitionResult` 事件測試）連續講話 3 句以上，逐字稿不會出現 `你好。你好今天。你好今天開會。` 的重複疊字現象。
-  - [ ] **AC-1.5.2**：桌面版 Chrome 錄音期間觸發 `onend` 自動重啟時，先前已辨識的段落與重啟瞬間未結算的語句均完整保留，不被覆蓋或清空。
+  - [x] **AC-1.5.1**：在 Android Chrome 實機（或模擬累積式 `SpeechRecognitionResult` 事件測試）連續講話 3 句以上，逐字稿不會出現 `你好。你好今天。你好今天開會。` 的重複疊字現象。
+  - [x] **AC-1.5.2**：桌面版 Chrome 錄音期間觸發 `onend` 自動重啟時，先前已辨識的段落與重啟瞬間未結算的語句均完整保留，不被覆蓋或清空。
 
 ---
 
@@ -100,8 +100,8 @@ flowchart LR
   1. 封裝安全的 `safeReadStorage` / `safeWriteStorage` 工具函式，對損毀 JSON 自動降級回傳預設值。
   2. 將 `saveToHistory` 獨立於 AI API 的 `try/catch` 之外；若寫入 `localStorage` 發生 `QuotaExceededError`，保留畫面上的 AI 摘要成果與記憶體內狀態，並透過非破壞性提示建議使用者匯出 Markdown 或清理舊歷史紀錄。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-2.1.1**：手動在 DevTools 將 `localStorage.setItem('meeting_history_v2', '{corrupted_json')` 後重新整理頁面，應用程式正常載入不白屏，並安全重置為空歷史陣列。
-  - [ ] **AC-2.1.2**：模擬 `localStorage.setItem` 拋出 `QuotaExceededError` 時執行 AI 分析，AI 摘要報告依然完整顯示於畫面且可正常下載 `.md` / 列印 PDF，絕不會被錯誤訊息覆蓋，同時顯示儲存空間已滿提示。
+  - [x] **AC-2.1.1**：手動在 DevTools 將 `localStorage.setItem('meeting_history_v2', '{corrupted_json')` 後重新整理頁面，應用程式正常載入不白屏，並安全重置為空歷史陣列。
+  - [x] **AC-2.1.2**：模擬 `localStorage.setItem` 拋出 `QuotaExceededError` 時執行 AI 分析，AI 摘要報告依然完整顯示於畫面且可正常下載 `.md` / 列印 PDF，絕不會被錯誤訊息覆蓋，同時顯示儲存空間已滿提示。
 
 ---
 
@@ -111,8 +111,8 @@ flowchart LR
   1. 錄音開始時自動呼叫 `navigator.wakeLock?.request('screen')` 取得螢幕常亮鎖定，並於停止錄音或元件卸載時呼叫 `release()`。
   2. 監聽 `document.visibilitychange`：若錄音中頁面從背景切回前景且 Wake Lock 已失效，自動重新申請鎖定（不支援 Wake Lock API 的瀏覽器則優雅降級不報錯）。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-2.2.1**：在支援 Wake Lock API 的 Chrome / Edge（桌面與 Android）開始錄音時，成功取得 `WakeLockSentinel`，錄音超過系統預設休眠時間螢幕仍保持常亮不中斷收音。
-  - [ ] **AC-2.2.2**：停止錄音後立即釋放 `WakeLockSentinel`，不影響使用者正常裝置省電休眠；在不支援該 API 的瀏覽器上無任何執行期錯誤。
+  - [x] **AC-2.2.1**：在支援 Wake Lock API 的 Chrome / Edge（桌面與 Android）開始錄音時，成功取得 `WakeLockSentinel`，錄音超過系統預設休眠時間螢幕仍保持常亮不中斷收音。
+  - [x] **AC-2.2.2**：停止錄音後立即釋放 `WakeLockSentinel`，不影響使用者正常裝置省電休眠；在不支援該 API 的瀏覽器上無任何執行期錯誤。
 
 ---
 
@@ -123,8 +123,8 @@ flowchart LR
   2. 在 `isProcessing` 期間提供 **「⏹ 取消分析」** 按鈕，點擊後立即中止請求並恢復可操作狀態，且完整保留原始逐字稿供重試或切換模型。
   3. 檢查 API 回傳之 `finishReason`（`MAX_TOKENS` / `length`），若輸出達上限遭截斷，於狀態列附加提醒。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-2.3.1**：AI 分析進行中點擊「取消分析」，請求立即中止（Network 面板顯示 canceled），按鈕與選單在 100ms 內恢復可點擊狀態，且逐字稿毫髮無傷。
-  - [ ] **AC-2.3.2**：模擬 API 超過 90 秒未回應時，系統自動中斷並顯示清晰的逾時重試提示，不會永久卡死。
+  - [x] **AC-2.3.1**：AI 分析進行中點擊「取消分析」，請求立即中止（Network 面板顯示 canceled），按鈕與選單在 100ms 內恢復可點擊狀態，且逐字稿毫髮無傷。
+  - [x] **AC-2.3.2**：模擬 API 超過 90 秒未回應時，系統自動中斷並顯示清晰的逾時重試提示，不會永久卡死。
 
 ---
 
@@ -137,8 +137,8 @@ flowchart LR
   2. 錄音結束後於記憶體保留音訊 `Blob`，提供 **「💾 下載原始錄音檔」** 按鈕；即使 API Key 額度不足或網路斷線，使用者也能先下載音訊檔確保會議紀錄零遺失。
   3. 當選擇 **Agnes AI** 時，維持既有 `Web Speech API` 純文字模式（因 Agnes `/v1/chat/completions` 不支援音訊輸入）。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-3.1.1**：在 Google AI Studio 模式下可連續錄音超過 10 分鐘不中斷，停止後可於介面直接播放預覽或下載原始音訊檔（`.webm` / `.m4a`）。
-  - [ ] **AC-3.1.2**：即使在 AI 分析失敗（如無網路或配額不足）的情況下，剛錄完的原始音訊檔依然留在畫面上可供下載或切換模型後重試分析。
+  - [x] **AC-3.1.1**：在 Google AI Studio 模式下可連續錄音超過 10 分鐘不中斷，停止後可於介面直接播放預覽或下載原始音訊檔（`.webm` / `.m4a`）。
+  - [x] **AC-3.1.2**：即使在 AI 分析失敗（如無網路或配額不足）的情況下，剛錄完的原始音訊檔依然留在畫面上可供下載或切換模型後重試分析。
 
 ---
 
@@ -150,8 +150,8 @@ flowchart LR
      - 音訊大小 **≤ 15 MB**：轉為 Base64 透過 `inline_data` 直接呼叫 `:generateContent` 單次請求完成「精準逐字稿 ＋ 真實聲紋語者分離 ＋ 結構化會議報告」。
      - 音訊大小 **> 15 MB（長會議錄音）**：自動透過 Google AI Studio **Files API**（`POST https://generativelanguage.googleapis.com/upload/v1beta/files` Resumable Upload）上傳音訊並顯示上傳進度百分比，待檔案狀態 `ACTIVE` 後以 `file_data` 餵給所選最新 Gemini 模型分析，分析完成後自動呼叫 `DELETE` 清理雲端暫存音訊以保障隱私。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-3.2.1**：錄製一段雙人對話音訊（或上傳 `.mp3` / `.m4a` 測試檔）送交 Gemini 模型，模型直接依據音訊產出角色標註逐字稿與 5 大結構化會議摘要，無需依賴 `Web Speech API`。
-  - [ ] **AC-3.2.2**：上傳超過 15 MB 的長音訊檔時，自動切換 Files API 並顯示上傳進度，分析完成（或失敗）後自動刪除雲端暫存檔案。
+  - [x] **AC-3.2.1**：錄製一段雙人對話音訊（或上傳 `.mp3` / `.m4a` 測試檔）送交 Gemini 模型，模型直接依據音訊產出角色標註逐字稿與 5 大結構化會議摘要，無需依賴 `Web Speech API`。
+  - [x] **AC-3.2.2**：上傳超過 15 MB 的長音訊檔時，自動切換 Files API 並顯示上傳進度，分析完成（或失敗）後自動刪除雲端暫存檔案。
 
 ---
 
@@ -163,8 +163,8 @@ flowchart LR
   1. 整合輕量且開啟 HTML Sanitization（防範 Prompt Injection XSS）的 Markdown 渲染器（支援 GFM 表格、標題、粗體、清單、程式碼區塊），同時保留「複製原始 Markdown」與「下載 `.md`」功能。
   2. 優化 `@media print`：隱藏 `.view-toggle`、`.export-actions`、`.toast-notification`；當已有 AI 分析報告時，列印預設以全寬單欄完整輸出格式化後的會議摘要報告（無內部卷軸截斷、表格跨頁不斷行破版）。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-4.1.1**：AI 回傳的 Markdown 報告在畫面上正確渲染為階層標題、清單與帶邊框的 HTML 表格；若回傳內容夾帶 `<script>` 或 `onerror=` 等惡意標籤，均被安全轉義不執行。
-  - [ ] **AC-4.1.2**：點擊 `🖨️ PDF` 預覽列印時，無側邊欄、無頂部分頁按鈕與匯出按鈕，報告以單欄全寬完整展開且無文字被卷軸裁切。
+  - [x] **AC-4.1.1**：AI 回傳的 Markdown 報告在畫面上正確渲染為階層標題、清單與帶邊框的 HTML 表格；若回傳內容夾帶 `<script>` 或 `onerror=` 等惡意標籤，均被安全轉義不執行。
+  - [x] **AC-4.1.2**：點擊 `🖨️ PDF` 預覽列印時，無側邊欄、無頂部分頁按鈕與匯出按鈕，報告以單欄全寬完整展開且無文字被卷軸裁切。
 
 ---
 
@@ -174,8 +174,8 @@ flowchart LR
   1. 依據 `speechLang` 動態選擇句尾分隔：中文／日文（`zh-*`, `ja-*`）在句尾無標點時補 `。`；英文（`en-*`）在句尾無標點時補 `. `（含半形空白）。
   2. 若辨識片段末尾已含標點符號（`。！？!?.,;；`），不再重複附加標點。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-4.2.1**：切換語系為 `🇺🇸 English (US)` 錄音時，句與句之間以 `. ` 自然分隔，不再出現中文全形句號 `。`。
-  - [ ] **AC-4.2.2**：中／日／英任一語系辨識結果已自帶句尾標點時，不會出現 `。。` 或 `..` 重複標點。
+  - [x] **AC-4.2.1**：切換語系為 `🇺🇸 English (US)` 錄音時，句與句之間以 `. ` 自然分隔，不再出現中文全形句號 `。`。
+  - [x] **AC-4.2.2**：中／日／英任一語系辨識結果已自帶句尾標點時，不會出現 `。。` 或 `..` 重複標點。
 
 ---
 
@@ -185,8 +185,8 @@ flowchart LR
   1. 清理 [`vite.config.ts`](vite.config.ts) 重複的 `includeAssets` 設定，確保 `dist/sw.js` 預快取清單無重複 URL，並確認 Google AI Studio API 網域（`generativelanguage.googleapis.com`）永遠直連不走 Service Worker 快取。
   2. 更新 `.github/workflows/deploy.yml` Node 版本至 `22` / `24` 相容設定以消除 CI 警告，並於文件註明前端內建 API Key 的網域白名單（HTTP Referrer 限制）與每日配額控管建議。
 - **驗收標準 (Acceptance Criteria)**：
-  - [ ] **AC-4.3.1**：執行 `npm run build` 後檢查 `dist/sw.js`，`precacheAndRoute` 清單中每個靜態資源 URL 均唯一不重複。
-  - [ ] **AC-4.3.2**：GitHub Actions 部署流程綠燈通過且無 Node 版本過時失敗風險。
+  - [x] **AC-4.3.1**：執行 `npm run build` 後檢查 `dist/sw.js`，`precacheAndRoute` 清單中每個靜態資源 URL 均唯一不重複。
+  - [x] **AC-4.3.2**：GitHub Actions 部署流程綠燈通過且無 Node 版本過時失敗風險。
 
 ---
 

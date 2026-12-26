@@ -9,106 +9,75 @@
 
 ## 1. 專案現況快照 (Current State Snapshot)
 
-`MeetingSummary Pro` 是一款純前端 Serverless 架構（React 19 + TypeScript 6 + Vite 8 + PWA）的會議逐字稿與 AI 結構化摘要系統，部署於 GitHub Pages。
+`MeetingSummary Pro` 是一款純前端 Serverless 架構（React 19 + TypeScript 6 + Vite 8 + PWA）的會議錄音、逐字稿與 AI 結構化摘要系統，部署於 GitHub Pages。
 
-### 已上線核心能力
-1. **雙 AI 供應商架構**（Commit `c9ae157` 已部署上線）：
-   - **Agnes AI（內建）**：透過 CI 建置時由 GitHub Actions Secrets 注入 `VITE_AGNES_API_KEY`，呼叫 OpenAI 相容端點 `/v1/chat/completions`（預設模型 `agnes-2.0-flash`）。
-   - **Google AI Studio (Gemini)**：使用者於前端介面輸入自己的 API Key（僅儲存於瀏覽器 `localStorage`），自動呼叫 `GET https://generativelanguage.googleapis.com/v1beta/models`（支援 `nextPageToken` 分頁）**即時列舉最新可用 Gemini 模型**，不再依賴寫死的模型清單。
-2. **動態模型篩選與重新分析**：
-   - 自動篩選 `gemini-*` 且 `supportedGenerationMethods` 含 `generateContent` 的模型，排除 `embedding`、`imagen`、`veo`、`tts`、`native-audio`、`image`、`live`、`robotics` 等非文字摘要模型，並依 `-latest` 與版本號自動排序。
-   - 支援「🔄 同步模型」手動刷新與「✨ 重新分析」切換不同模型重跑現有逐字稿。
-3. **本地語音辨識與匯出**：
-   - 使用瀏覽器 `Web Speech API (SpeechRecognition)` 進行中／英／日即時語音轉文字。
-   - 支援本機 `localStorage` 會議歷史紀錄、Markdown (`.md`) 下載與瀏覽器 PDF 列印。
+### 已完成並上線之核心能力（含 ROADMAP Phase 1～4 全階段）
+1. **雙 AI 供應商「全動態最新模型同步」**：
+   - **Agnes AI（內建 Key）**：透過 [`src/services/agnesApi.ts`](src/services/agnesApi.ts) 呼叫 OpenAI 相容端點 `GET ${AGNES_BASE_URL}/models`，自動排除影像／影片等非文字模型並將最新版本（如 `agnes-3.0-flash`、`agnes-3.0-pro`）排於最前，無縫跟隨 Agnes 3.0+ 更新；若清單暫無法取得則自動 fallback 至 `agnes-3.0-flash`。
+   - **Google AI Studio (Gemini)**：透過 [`src/services/geminiApi.ts`](src/services/geminiApi.ts) 使用使用者於介面輸入之本機 API Key，分頁查詢 `GET /v1beta/models` 即時列舉支援 `generateContent` 的最新 Gemini 模型。
+2. **原生音訊直傳大模型（Google AI Studio Native Audio）**：
+   - 支援 **「🎙️ 原生音訊直傳」**（`MediaRecorder` 長時錄音、無 4 分鐘上限、保留音訊 `<audio>` 試聽與 **💾 下載原始錄音** 防呆備份）與 **「📂 上傳會議錄音檔」**（`.mp3` / `.m4a` / `.wav` / `.webm` / `.ogg` / `.aac` / `.flac`）。
+   - 雙軌直傳：≤ 15 MB 走 `inline_data`；> 15 MB 自動走 Gemini **Files API** Resumable Upload，分析完成或異常後自動呼叫 `DELETE` 刪除雲端暫存音訊。
+3. **高韌性錄音狀態機與防呆保護（Phase 1 & 2）**：
+   - 停止 STT 時等待瀏覽器最終結算並刷入殘留 `interimTranscriptRef`，杜絕最後一句話消失。
+   - 致命錯誤斷路器（`not-allowed`、`audio-capture`、`service-not-allowed` 立即中止計時並釋放資源；`network` 退避重試上限保護）＋ 元件卸載清理。
+   - 提供 **「➕ 開始新會議」** 按鈕（保留歷史與 API Key）、繼續錄音累加時長、4 分鐘達上限自動暫停分段（不強制扣 API 額度）與精確秒數倒數。
+   - Android Chrome 單輪防疊字與前後綴重疊去重（[`src/utils/transcript.ts`](src/utils/transcript.ts)）、多語系智慧標點（中／日 `。`、英 `. `）。
+   - Screen Wake Lock 錄音防休眠、`localStorage` 容錯與 `QuotaExceededError` 非破壞性提示（[`src/utils/storage.ts`](src/utils/storage.ts)）、API 逾時（文字 90s／音訊 180s）與 **「⏹ 取消分析」** 按鈕。
+4. **安全 Markdown 表格渲染、列印與 PWA 優化（Phase 4）**：
+   - 純 React XSS-safe [`MarkdownRenderer`](src/components/MarkdownRenderer.tsx)（零 `dangerouslySetInnerHTML`，完整支援 GFM 表格）＋ 一鍵「📋 複製」與單欄無截斷 `@media print` PDF 輸出。
+   - PWA Workbox Precache 已完成去重，Gemini API 明確設定 `NetworkOnly`，CI Node 版本升級至 22。
 
 ---
 
 ## 2. 關鍵架構認知與開發守則 (Critical Context & Guardrails)
 
-接手開發的工程師或 AI Agent **動工前請務必注意以下 4 點**：
-
-### ⚠️ 守則 A：`npm run validate` CI 守門腳本限制
-[`package.json`](package.json) 與 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) 內建以下驗證指令：
+### ⚠️ 守則 A：`npm run validate` CI 守門腳本規則
+[`package.json`](package.json) 與 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) 驗證：
 ```js
-c.includes('agnes-2.0-flash') && c.includes('AGNES_BASE_URL') && !c.includes('GoogleGenerativeAI')
+c.includes('AGNES_BASE_URL') && c.includes('fetchAgnesModels') && !c.includes('GoogleGenerativeAI')
 ```
-- **絕對不可**在 [`src/App.tsx`](src/App.tsx) 中出現 `GoogleGenerativeAI` 字串（即使是註解也不行），否則 CI 部署會直接失敗。
-- Google AI Studio 一律透過 [`src/services/geminiApi.ts`](src/services/geminiApi.ts) 使用原生 REST `fetch` 串接。
+- **不可**在 [`src/App.tsx`](src/App.tsx) 引入 `@google/generative-ai` 或出現 `GoogleGenerativeAI` 字串；Google AI Studio 一律經由 [`src/services/geminiApi.ts`](src/services/geminiApi.ts) 使用原生 REST `fetch`。
+- Agnes 模型已全面改為動態探索（[`fetchAgnesModels`](src/services/agnesApi.ts)）並以 `agnes-3.0-flash` 為預設 fallback，切勿重新寫死舊版 `2.0`。
 
-### ⚠️ 守則 B：目前錄音「尚未」將真實音訊直傳大模型
-- 現況為 **兩段式純文字串接**：`Web Speech API` 轉純文字 → 將純文字包入 Prompt 送給大模型。
-- 大模型目前「聽不到真實聲音」，因此語者分離僅靠文字上下文推論，且逐字稿精準度受限於瀏覽器 STT。
-- **升級方向**已規劃於 [ROADMAP.md](ROADMAP.md) **Phase 3（R3.1 & R3.2）**：在 Google AI Studio 模式下啟用 `MediaRecorder` 錄製真實音訊（及音訊檔上傳），透過 `inline_data`（≤15MB）與 Gemini Files API（>15MB）直接將音訊餵給 Gemini 模型。
-
-### ⚠️ 守則 C：`localStorage` 儲存鍵值規範
-所有本機狀態鍵值統一集中於 [`src/App.tsx`](src/App.tsx) 的 `STORAGE_KEYS`：
+### ⚠️ 守則 B：`localStorage` 儲存鍵值規範
 | 常數名稱 | `localStorage` Key | 用途 |
 | :--- | :--- | :--- |
 | `STORAGE_KEYS.history` | `meeting_history_v2` | 會議歷史紀錄陣列 (`MeetingRecord[]`) |
-| `STORAGE_KEYS.provider` | `meeting_ai_provider` | 當前選擇的供應商 (`'agnes' \| 'gemini'`) |
-| `STORAGE_KEYS.geminiApiKey` | `meeting_gemini_api_key` | 使用者自行輸入的 Google AI Studio API Key |
-| `STORAGE_KEYS.geminiModel` | `meeting_gemini_model` | 使用者上次選擇的 Gemini 模型 ID |
+| `STORAGE_KEYS.provider` | `meeting_ai_provider` | 當前供應商 (`'agnes' \| 'gemini'`) |
+| `STORAGE_KEYS.recordingMode` | `meeting_recording_mode` | Gemini 模式偏好 (`'audio' \| 'stt'`) |
+| `STORAGE_KEYS.agnesModel` | `meeting_agnes_model` | 使用者選擇／同步之最新 Agnes 模型 ID |
+| `STORAGE_KEYS.geminiApiKey` | `meeting_gemini_api_key` | 使用者自行輸入之 Google AI Studio API Key |
+| `STORAGE_KEYS.geminiModel` | `meeting_gemini_model` | 使用者選擇／同步之最新 Gemini 模型 ID |
 
-### ⚠️ 守則 D：樣式與 RWD 規範
-- 色彩系統定義於 [`src/index.css`](src/index.css)（**Sea Salt Blue** 淺色玻璃擬態 Glassmorphism）。
-- 版面結構必須維持 `.app-container` 下的 **左側 `.sidebar` + 右側 `.main-content`（內含 `.content-grid`）**，切勿破壞 Flex 層級（歷史事故詳見 [`DEV_LOG.md`](DEV_LOG.md) `UI Layout Collapse Restoration`）。
-
----
-
-## 3. 待辦任務與下一棒接手順序 (Next Steps for Incoming Developer / Agent)
-
-完整問題根因與驗收標準（Acceptance Criteria）已詳列於 **[ROADMAP.md](ROADMAP.md)**，建議依下列順序分批實作與驗收：
-
-### 第一優先：Phase 1（P0 — 核心錄音與逐字稿狀態機修復）
-- [ ] **R1.1 停止錄音保留未結算語句**：在 [`src/App.tsx`](src/App.tsx) 新增 `interimTranscriptRef` 與 `isStopping` 狀態，等待 `onend`（含 800ms fallback timeout）刷入最後一句話，解決按停止瞬間掉字與誤判空語音問題。
-- [ ] **R1.2 麥克風致命錯誤斷路器**：在 `recognition.onerror` 攔截 `not-allowed`、`audio-capture`、`service-not-allowed`，立即停止計時器並將 `isRecordingRef.current = false`，阻斷 `onend` 無限重啟死迴圈；補齊 unmount `useEffect` 清理。
-- [ ] **R1.3 新增「➕ 新會議」按鈕與累計時長**：解開 `hasStoppedOnce` 鎖死在 `Continue Recording` 的卡點；繼續錄音時累加 `duration` 而非歸零；區分歷史紀錄檢視狀態。
-- [ ] **R1.4 分段計時器去副作用與倒數修正**：移除 `setSegmentTimer` state updater 內的 `stopRecording()` 呼叫（相容 `<React.StrictMode>`），使用 `durationRef` 解決歷史紀錄存成 `0:00` 的過期閉包問題，將 `3:01~3:59` 倒數改為顯示剩餘秒數，且達 4 分鐘時僅「自動暫停分段」而不強制打 API。
-- [ ] **R1.5 Android 行動端防疊字**：處理 Android Chrome `webkitSpeechRecognition` 累積結果重複疊字與桌面版 ~60 秒自動重啟緩衝。
-
-### 第二優先：Phase 2（P1 — 執行期韌性與防休眠）
-- [ ] **R2.1 `localStorage` 防白屏與配額保護**：`JSON.parse` 包覆 `try/catch`；將 `saveToHistory` 移出 AI 請求的 `try/catch`，避免 `QuotaExceededError` 覆蓋已生成的 AI 摘要。
-- [ ] **R2.2 Screen Wake Lock 防休眠**：錄音期間申請 `navigator.wakeLock.request('screen')`，防止手機螢幕熄滅切斷收音。
-- [ ] **R2.3 API 逾時與手動取消**：為 Agnes 與 Gemini API 加入 `AbortController`（90 秒逾時 + UI「取消分析」按鈕）。
-
-### 第三優先：Phase 3（P1/P2 — 音訊直傳 Gemini 無縫整合）
-- [ ] **R3.1 `MediaRecorder` 真實錄音與本地音訊下載備份**（Gemini 模式無 4 分鐘限制）。
-- [ ] **R3.2 音訊直傳 Gemini（≤15MB `inline_data` ／ >15MB Files API）與外部錄音檔上傳**，實現真實聲紋語者分離。
-
-### 第四優先：Phase 4（P2 — 渲染、標點與基礎設施優化）
-- [ ] **R4.1 安全 Markdown HTML 渲染（支援表格與防 XSS）與 `@media print` 單欄列印優化**。
-- [ ] **R4.2 多語系智慧標點銜接**（修復 `en-US` 強制補中文全形句號問題）。
-- [ ] **R4.3 [`vite.config.ts`](vite.config.ts) PWA `includeAssets` 去重與 GitHub Actions Node 版本升級**。
+### ⚠️ 守則 C：實機驗收重點與後續建議
+1. **實機麥克風與手機測試**：已在 Node 環境完成核心工具與建置／PWA 驗證，建議於線上 GitHub Pages 實機測試 Android Chrome STT 連續收音、iOS/Android Screen Wake Lock、以及 >15MB 音訊檔上傳 Files API 流程。
+2. **公開前端金鑰安全**：`VITE_AGNES_API_KEY` 仍屬於純前端建置注入，建議於 Agnes API 後台設定 HTTP Referrer（限 `chun-chieh-chang.github.io`）與每日配額上限。
 
 ---
 
-## 4. 關鍵檔案地圖 (Key File Map)
+## 3. 關鍵檔案地圖 (Key File Map)
 
 | 檔案路徑 | 職責說明 |
 | :--- | :--- |
-| [`src/App.tsx`](src/App.tsx) | 主應用元件：供應商切換、Web Speech API 錄音狀態機、會議歷史管理、匯出與 UI 佈局 |
-| [`src/services/geminiApi.ts`](src/services/geminiApi.ts) | Google AI Studio REST 服務：`/v1beta/models` 動態模型分頁列舉、篩選排序、`:generateContent` 摘要呼叫 |
-| [`src/App.css`](src/App.css) | 雙欄佈局、控制項、動畫、Modal、Toast、響應式（`@media (max-width: 768px)`）與列印樣式 |
-| [`src/index.css`](src/index.css) | Sea Salt Blue 設計 Token（CSS Variables）與 `.glass-card` 基礎樣式 |
-| [`vite.config.ts`](vite.config.ts) | Vite 建置設定、`base: '/MeetingSummary/'` 與 `vite-plugin-pwa` Workbox 設定 |
-| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | GitHub Pages CI/CD 自動驗證、注入 Agnes Secrets 與部署流程 |
-| [`ROADMAP.md`](ROADMAP.md) | 四階段修復與升級計畫及逐項驗收標準（AC） |
-| [`DEV_LOG.md`](DEV_LOG.md) | 歷次變更之 PDCA / RCA / CAPA 完整工程紀錄 |
+| [`src/App.tsx`](src/App.tsx) | 主應用元件：雙供應商切換、動態模型同步、雙模式錄音狀態機（Native Audio + STT）、Wake Lock、取消分析、歷史與匯出 |
+| [`src/services/agnesApi.ts`](src/services/agnesApi.ts) | Agnes AI REST 服務：`/v1/models` 動態模型同步排序（優先 3.0+）與 `/v1/chat/completions` 呼叫 |
+| [`src/services/geminiApi.ts`](src/services/geminiApi.ts) | Google AI Studio REST 服務：`/v1beta/models` 分頁探索、文字 `:generateContent`、原生音訊直傳（`inline_data` ＋ Files API 自動清理） |
+| [`src/utils/storage.ts`](src/utils/storage.ts) | 容錯 `localStorage` 讀寫與 `QuotaExceededError` 偵測 |
+| [`src/utils/transcript.ts`](src/utils/transcript.ts) | 多語系標點銜接、Android／重啟重複疊字去重、`MediaRecorder` MIME 偵測與檔案大小格式化 |
+| [`src/components/MarkdownRenderer.tsx`](src/components/MarkdownRenderer.tsx) | 純 React XSS-safe Markdown 渲染器（支援 GFM 表格、標題、清單、程式碼區塊、安全連結） |
+| [`src/App.css`](src/App.css) | Sea Salt Blue 樣式、模式切換、音訊備份卡片、Markdown 表格、RWD 與單欄 `@media print` |
+| [`vite.config.ts`](vite.config.ts) | Vite + PWA Workbox（去重 precache、`NetworkOnly` Gemini API） |
+| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | GitHub Pages CI/CD（Node 22、`npm run validate`、`npm run build`） |
+| [`ROADMAP.md`](ROADMAP.md) | 專案四階段路線圖與全數驗收標準（AC） |
+| [`DEV_LOG.md`](DEV_LOG.md) | 完整 PDCA / RCA / CAPA 開發紀錄 |
 
 ---
 
-## 5. 提交與推送前必跑檢核 (Pre-push Verification Checklist)
-
-每次修改完畢並準備 `git commit` / `git push` 前，請依序執行並確認全數綠燈：
+## 4. 提交與推送前必跑檢核 (Pre-push Verification Checklist)
 
 ```bash
-# 1. 驗證 Agnes 守門規則（不可失敗）
 npm run validate
-
-# 2. 執行 ESLint 靜態檢查（零錯誤、零警告）
 npm run lint
-
-# 3. 執行 TypeScript 嚴格編譯與 Vite + PWA 正式建置
 npm run build
 ```

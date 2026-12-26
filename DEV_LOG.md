@@ -1226,3 +1226,27 @@ git show HEAD:src/App.tsx | head -15
 
 ---
 
+## [2026-12-26] - Feat & Fix: Complete ROADMAP Phases 1–4 & Agnes 3.0+ Dynamic Model Sync
+
+### 🎯 Objective
+1. 全面落地 [`ROADMAP.md`](ROADMAP.md) Phase 1～4 所有修復與升級項目（錄音狀態機穩定性、執行期韌性、Google AI Studio 原生音訊直傳整合、安全 Markdown 渲染與 PWA/CI 優化）。
+2. 因應 Agnes AI 升級至 3.0 版，解除舊版 `agnes-2.0-flash` 固定寫死設定，改為透過 `GET /v1/models` 動態列舉最新可用 Agnes 模型（並以 `agnes-3.0-flash` 作為 fallback）。
+
+### ✅ Task List
+- [x] **Agnes 3.0+ 動態同步**：新增 `src/services/agnesApi.ts`（`fetchAgnesModels` + `sortAgnesModels` + `callAgnesChat`），自動排除 image/video 模型並將最新 `agnes-3.0-*` 排於最前，同步更新 `package.json` `validate` 腳本解除對 `2.0` 的鎖死。
+- [x] **Phase 1 (R1.1～R1.5)**：實作 `interimTranscriptRef` 停止刷入保護與 800ms 結算等待；實作致命 STT 錯誤斷路器與 unmount 清理；新增「➕ 開始新會議」與累計時長；重構 4 分鐘分段為純 `useEffect` 自動暫停與精確秒數倒數；新增 `src/utils/transcript.ts` 處理 Android 單輪防疊字、前後綴去重與多語系標點。
+- [x] **Phase 2 (R2.1～R2.3)**：新增 `src/utils/storage.ts` 防 JSON 損毀白屏並將歷史寫入自 AI `try/catch` 隔離（`QuotaExceededError` 改為非破壞性黃色提醒列）；整合 Screen Wake Lock API 防休眠；為 Agnes 與 Gemini 加入 `AbortController` 逾時保護（90s / 180s）與「⏹ 取消分析」按鈕。
+- [x] **Phase 3 (R3.1～R3.2)**：在 Google AI Studio 模式新增「🎙️ 原生音訊直傳」與「📂 上傳會議錄音檔」功能；使用 `MediaRecorder` 錄製真實音訊並提供 `<audio>` 預覽與「💾 下載錄音」防呆；`callGeminiWithAudio` 依檔案大小自動分流 `inline_data`（≤15MB）與 Gemini Files API（>15MB，分析後自動 `DELETE` 清理）。
+- [x] **Phase 4 (R4.1～R4.3)**：新增純 React XSS-safe `src/components/MarkdownRenderer.tsx` 支援 GFM 表格與一鍵複製；優化 `@media print` 單欄無截斷列印；移除 `vite.config.ts` 重複 `includeAssets` 並為 Gemini API 加入 `NetworkOnly`；升級 `.github/workflows/deploy.yml` Node 至 `22`。
+- [x] 通過 `npm run validate`、`npm run lint`、`npm run build` 以及針對 Agnes 3.0 排序、Android 疊字去重、多語系標點、Storage 容錯與 PWA Precache 去重的全自動化單元斷言測試。
+
+### 🔍 Analysis (RCA - Root Cause Analysis)
+- 在自動化測試 `appendTranscriptSegment` 時，及時發現 `lastIndexOf('。')` 若直接套用於含結尾句號的 `trimmedExisting`，會命中末尾句號導致 `tailSentence` 取到空字串而無法去重；修正為先於 `cleanExisting`（去尾標點後）定位句尾邊界後，Android 累積式重複句（`你好。你好今天。你好今天開會。` → `你好今天開會。`）完全通過驗證。
+
+### 🛡️ CAPA (Corrective and Preventive Actions)
+- **Corrective**：雙供應商（Agnes AI 與 Google AI Studio）皆已具備即時 `/models` 動態同步與版本智慧排序，徹底杜絕未來模型升級或淘汰導致 404 的結構性問題。
+- **Preventive**：核心邏輯已拆分為純函式模組（`src/services/*`、`src/utils/*`、`src/components/MarkdownRenderer.tsx`），可直接以 Node 執行自動化斷言回歸測試，降低單檔膨脹與回歸風險。
+
+---
+
+

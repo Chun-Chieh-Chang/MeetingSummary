@@ -22,6 +22,10 @@ export default defineConfig({
               },
               networkTimeoutSeconds: 10
             }
+          },
+          {
+            urlPattern: /^https:\/\/generativelanguage\.googleapis\.com\/.*/i,
+            handler: 'NetworkOnly'
           }
         ]
       },
@@ -31,7 +35,6 @@ export default defineConfig({
         suppressWarnings: true,
         type: 'module'
       },
-      includeAssets: ['favicon.svg', 'icons.svg'],
       manifest: {
         name: 'MeetingSummary Pro',
         short_name: 'MeetingSummary',

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "validate": "node -e \"const fs=require('fs');const c=fs.readFileSync('src/App.tsx','utf8');const ok=c.includes('agnes-2.0-flash')&&c.includes('AGNES_BASE_URL')&&!c.includes('GoogleGenerativeAI');console.log(ok?'✅ Agnes validation passed':'❌ Agnes validation FAILED');process.exit(ok?0:1)\""
+    "validate": "node -e \"const fs=require('fs');const c=fs.readFileSync('src/App.tsx','utf8');const ok=c.includes('AGNES_BASE_URL')&&c.includes('fetchAgnesModels')&&!c.includes('GoogleGenerativeAI');console.log(ok?'✅ Agnes validation passed':'❌ Agnes validation FAILED');process.exit(ok?0:1)\""
   },
   "dependencies": {
     "react": "^19.2.5",
