@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test": "node --test --experimental-strip-types tests/*.test.ts",
     "validate": "node -e \"const fs=require('fs');const c=fs.readFileSync('src/App.tsx','utf8');const ok=c.includes('AGNES_BASE_URL')&&c.includes('fetchAgnesModels')&&!c.includes('GoogleGenerativeAI');console.log(ok?'✅ Agnes validation passed':'❌ Agnes validation FAILED');process.exit(ok?0:1)\""
   },
   "dependencies": {

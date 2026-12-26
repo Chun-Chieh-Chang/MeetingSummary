@@ -1249,4 +1249,18 @@ git show HEAD:src/App.tsx | head -15
 
 ---
 
+## [2026-12-26] - Feat & Chore: Live Mic Volume Meter, Editable Transcript, CI Unit Test Suite & Full Wiki/README Sync
+
+### 🎯 Objective
+補齊所有可於本地自動化完成的進階體驗、CI 自動化測試防護與知識庫文件對齊，將剩餘工作收斂至實機硬體驗收。
+
+### ✅ Task List
+- [x] **原生錄音即時音量條**：整合 Web Audio API（`AudioContext` + `AnalyserNode`）於錄音控制區即時顯示收音音量強度，並於停止與 unmount 時完整釋放音訊上下文與 `requestAnimationFrame`。
+- [x] **逐字稿手動編修與直接貼上**：於 Live Transcript 面板新增「✏️ 編輯／✅ 完成」切換模式，支援修正專有名詞／錯字或貼上外部逐字稿後直接點擊「✨ 重新分析」（不覆寫原始錄音檔備份）。
+- [x] **正式自動化單元測試與 CI 門檻**：建立 `tests/agnesApi.test.ts`、`tests/geminiApi.test.ts`、`tests/transcript.test.ts`、`tests/storage.test.ts`，新增 `npm test` 並將 `npm run lint` 與 `npm test` 加入 `.github/workflows/deploy.yml`。
+- [x] **全專案文件一致化**：同步更新 `README.md`、`wiki/entities/project-requirements.md`、`wiki/entities/audio-engine.md`、`wiki/concepts/speaker-diarization.md`、`wiki/log.md` 與 `HANDOFF.md` 至 v3.0 雙動態供應商＋原生音訊架構（早期 AssemblyAI / Deepgram 構想已標記由 Gemini 原生音訊取代）。
+
+---
+
+
 

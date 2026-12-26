@@ -60,15 +60,16 @@ c.includes('AGNES_BASE_URL') && c.includes('fetchAgnesModels') && !c.includes('G
 
 | 檔案路徑 | 職責說明 |
 | :--- | :--- |
-| [`src/App.tsx`](src/App.tsx) | 主應用元件：雙供應商切換、動態模型同步、雙模式錄音狀態機（Native Audio + STT）、Wake Lock、取消分析、歷史與匯出 |
+| [`src/App.tsx`](src/App.tsx) | 主應用元件：雙供應商切換、動態模型同步、雙模式錄音狀態機（Native Audio + 即時音量條 + STT）、逐字稿編修／貼上、Wake Lock、取消分析、歷史與匯出 |
 | [`src/services/agnesApi.ts`](src/services/agnesApi.ts) | Agnes AI REST 服務：`/v1/models` 動態模型同步排序（優先 3.0+）與 `/v1/chat/completions` 呼叫 |
 | [`src/services/geminiApi.ts`](src/services/geminiApi.ts) | Google AI Studio REST 服務：`/v1beta/models` 分頁探索、文字 `:generateContent`、原生音訊直傳（`inline_data` ＋ Files API 自動清理） |
 | [`src/utils/storage.ts`](src/utils/storage.ts) | 容錯 `localStorage` 讀寫與 `QuotaExceededError` 偵測 |
 | [`src/utils/transcript.ts`](src/utils/transcript.ts) | 多語系標點銜接、Android／重啟重複疊字去重、`MediaRecorder` MIME 偵測與檔案大小格式化 |
 | [`src/components/MarkdownRenderer.tsx`](src/components/MarkdownRenderer.tsx) | 純 React XSS-safe Markdown 渲染器（支援 GFM 表格、標題、清單、程式碼區塊、安全連結） |
-| [`src/App.css`](src/App.css) | Sea Salt Blue 樣式、模式切換、音訊備份卡片、Markdown 表格、RWD 與單欄 `@media print` |
+| [`tests/*.test.ts`](tests/) | Node 22 原生自動化單元測試（Agnes 3.0 同步、Gemini 分頁、逐字稿去重／標點、Storage 容錯） |
+| [`src/App.css`](src/App.css) | Sea Salt Blue 樣式、模式切換、音訊備份卡片、即時音量條、逐字稿編輯器、Markdown 表格、RWD 與單欄 `@media print` |
 | [`vite.config.ts`](vite.config.ts) | Vite + PWA Workbox（去重 precache、`NetworkOnly` Gemini API） |
-| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | GitHub Pages CI/CD（Node 22、`npm run validate`、`npm run build`） |
+| [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | GitHub Pages CI/CD（Node 22、`npm run validate`、`npm run lint`、`npm test`、`npm run build`） |
 | [`ROADMAP.md`](ROADMAP.md) | 專案四階段路線圖與全數驗收標準（AC） |
 | [`DEV_LOG.md`](DEV_LOG.md) | 完整 PDCA / RCA / CAPA 開發紀錄 |
 
@@ -79,5 +80,6 @@ c.includes('AGNES_BASE_URL') && c.includes('fetchAgnesModels') && !c.includes('G
 ```bash
 npm run validate
 npm run lint
+npm test
 npm run build
 ```

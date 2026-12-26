@@ -236,6 +236,9 @@ const App: React.FC = () => {
   const [segmentTimer, setSegmentTimer] = useState(0);
   const [recordedAudio, setRecordedAudio] = useState<RecordedAudioAsset | null>(null);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [isEditingTranscript, setIsEditingTranscript] = useState(false);
+  const [isTranscriptEdited, setIsTranscriptEdited] = useState(false);
 
   // Refs for thread-safe async callbacks & lifecycle cleanup
   const effectiveKey = BUILTIN_KEY;
@@ -244,6 +247,8 @@ const App: React.FC = () => {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioMeterRafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const segmentIntervalRef = useRef<number | null>(null);
   const durationRef = useRef<number>(0);
@@ -323,7 +328,69 @@ const App: React.FC = () => {
     }
   }, []);
 
+  const stopAudioMeter = useCallback(() => {
+    if (audioMeterRafRef.current !== null) {
+      window.cancelAnimationFrame(audioMeterRafRef.current);
+      audioMeterRafRef.current = null;
+    }
+    if (audioContextRef.current) {
+      const ctx = audioContextRef.current;
+      audioContextRef.current = null;
+      void ctx.close().catch(() => {
+        // Ignore close errors
+      });
+    }
+    setAudioLevel(0);
+  }, []);
+
+  const startAudioMeter = useCallback(
+    (stream: MediaStream) => {
+      stopAudioMeter();
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (!AudioCtx) return;
+
+        const ctx: AudioContext = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.8;
+        source.connect(analyser);
+        audioContextRef.current = ctx;
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        let lastFrameTs = 0;
+
+        const tick = (ts: number) => {
+          if (!isRecordingRef.current || audioContextRef.current !== ctx) {
+            return;
+          }
+          if (ts - lastFrameTs >= 65) {
+            lastFrameTs = ts;
+            analyser.getByteTimeDomainData(dataArray);
+            let sumSq = 0;
+            for (let i = 0; i < dataArray.length; i += 1) {
+              const centered = (dataArray[i] - 128) / 128;
+              sumSq += centered * centered;
+            }
+            const rms = Math.sqrt(sumSq / dataArray.length);
+            const normalized = Math.min(100, Math.round(rms * 320));
+            setAudioLevel(normalized);
+          }
+          audioMeterRafRef.current = window.requestAnimationFrame(tick);
+        };
+
+        audioMeterRafRef.current = window.requestAnimationFrame(tick);
+      } catch {
+        // Non-critical visual enhancement; ignore Web Audio failures
+      }
+    },
+    [stopAudioMeter]
+  );
+
   const stopMediaStreamTracks = useCallback(() => {
+    stopAudioMeter();
     if (mediaStreamRef.current) {
       for (const track of mediaStreamRef.current.getTracks()) {
         try {
@@ -334,7 +401,7 @@ const App: React.FC = () => {
       }
       mediaStreamRef.current = null;
     }
-  }, []);
+  }, [stopAudioMeter]);
 
   const replaceAudioAsset = useCallback((asset: RecordedAudioAsset | null) => {
     if (audioPreviewUrlRef.current) {
@@ -638,6 +705,8 @@ const App: React.FC = () => {
     setSegmentTimer(0);
     setHasStoppedOnce(false);
     setIsViewingHistory(false);
+    setIsEditingTranscript(false);
+    setIsTranscriptEdited(false);
     setStorageWarning(null);
     replaceAudioAsset(null);
     setView('current');
@@ -690,6 +759,8 @@ const App: React.FC = () => {
     setView('current');
     setHasStoppedOnce(false);
     setIsViewingHistory(false);
+    setIsEditingTranscript(false);
+    setIsTranscriptEdited(false);
     setStorageWarning(null);
     replaceAudioAsset(null);
     setStatus(getInitialStatus('agnes', 'stt'));
@@ -704,6 +775,8 @@ const App: React.FC = () => {
     durationRef.current = item.duration;
     setHasStoppedOnce(false);
     setIsViewingHistory(true);
+    setIsEditingTranscript(false);
+    setIsTranscriptEdited(false);
     replaceAudioAsset(null);
     setView('current');
   };
@@ -1142,12 +1215,15 @@ const App: React.FC = () => {
       liveTranscriptRef.current = '';
       setAnalysisResult('');
       setIsViewingHistory(false);
+      setIsEditingTranscript(false);
+      setIsTranscriptEdited(false);
       setDuration(0);
       durationRef.current = 0;
 
       recorder.start(1000); // collect chunks every second for safety
       isRecordingRef.current = true;
       setIsRecording(true);
+      startAudioMeter(stream);
       setStatus('🔴 原生音訊錄製中（無 4 分鐘限制）... 結束後將直接傳送真實音訊給 Gemini 分析。');
       void requestWakeLock();
 
@@ -1383,6 +1459,8 @@ const App: React.FC = () => {
     if (!validateProviderReady()) return;
     if (isRecordingRef.current || isStoppingRef.current || isProcessing) return;
 
+    setIsEditingTranscript(false);
+    setIsTranscriptEdited(false);
     if (effectiveMode === 'audio') {
       void startAudioRecording();
     } else {
@@ -1420,14 +1498,23 @@ const App: React.FC = () => {
     };
     setDuration(0);
     durationRef.current = 0;
+    setIsEditingTranscript(false);
+    setIsTranscriptEdited(false);
     replaceAudioAsset(asset);
     setView('current');
     void analyzeAudioAsset(asset, 0);
   };
 
+  const handleTranscriptEditChange = (nextValue: string) => {
+    setLiveTranscript(nextValue);
+    liveTranscriptRef.current = nextValue;
+    setIsTranscriptEdited(true);
+  };
+
   const handleReanalyze = () => {
     if (isRecording || isStopping || isProcessing) return;
-    if (recordedAudio && aiProvider === 'gemini') {
+    setIsEditingTranscript(false);
+    if (recordedAudio && aiProvider === 'gemini' && !isTranscriptEdited) {
       void analyzeAudioAsset(recordedAudio, durationRef.current);
       return;
     }
@@ -1711,6 +1798,21 @@ const App: React.FC = () => {
             )}
           </div>
 
+          {isRecording && effectiveMode === 'audio' && (
+            <div className="mic-level-wrapper" aria-label="即時收音音量">
+              <div className="mic-level-label">
+                <span>🎙️ 收音音量</span>
+                <span>{audioLevel > 5 ? '收音中' : '待機 / 安靜'}</span>
+              </div>
+              <div className="mic-level-track">
+                <div
+                  className="mic-level-fill"
+                  style={{ width: `${Math.max(4, audioLevel)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           <button
             id="record-btn"
             className={`record-btn ${isRecording ? 'active' : ''}`}
@@ -1827,6 +1929,17 @@ const App: React.FC = () => {
                       : '📝 Live Transcript'}
                   </h3>
                   <div className="export-actions">
+                    {!isRecording && !isStopping && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingTranscript((prev) => !prev)}
+                        disabled={isProcessing}
+                        title={isEditingTranscript ? '完成編修逐字稿' : '手動編修或貼上外部逐字稿'}
+                        className={`icon-btn ${isEditingTranscript ? 'active' : ''}`}
+                      >
+                        {isEditingTranscript ? '✅ 完成' : '✏️ 編輯'}
+                      </button>
+                    )}
                     {(liveTranscript || recordedAudio) && !isRecording && !isStopping && (
                       <button
                         onClick={handleReanalyze}
@@ -1889,25 +2002,42 @@ const App: React.FC = () => {
                     </div>
                   )}
 
-                  {!liveTranscript && !recordedAudio && !isRecording && (
-                    <div className="empty-state-guide">
-                      <h4>📘 使用說明</h4>
-                      <ol>
-                        <li>選擇 <strong>AI 服務供應商</strong>（Agnes AI 或 Google AI Studio）</li>
-                        <li>若使用 Google AI Studio，貼上 API Key 即自動同步最新可用模型</li>
-                        <li>
-                          選擇錄音模式：<strong>原生音訊直傳</strong>（支援長會議與錄音檔上傳、真實聲紋語者分離）或 <strong>即時語音轉字</strong>
-                        </li>
-                        <li>點擊 <strong>Start</strong> 開始錄音，結束後自動產出結構化會議報告</li>
-                        <li>需要開啟下一場會議時，點擊左側 <strong>➕ 開始新會議</strong>（不影響歷史紀錄）</li>
-                      </ol>
-                      <p className="tip">💡 錄音期間系統會自動申請螢幕防休眠（Wake Lock），避免鎖屏中斷收音。</p>
+                  {isEditingTranscript ? (
+                    <div className="transcript-editor-wrap">
+                      <textarea
+                        className="transcript-editor"
+                        value={liveTranscript}
+                        onChange={(e) => handleTranscriptEditChange(e.target.value)}
+                        placeholder="可在此修正專有名詞、人名與錯字，或直接貼上外部會議逐字稿，完成後點擊上方「✨ 重新分析」產生報告..."
+                      />
+                      <div className="transcript-editor-footer">
+                        <span>字數：{liveTranscript.length}</span>
+                        <span>修改後點擊「✨ 重新分析」將以文字內容重跑摘要</span>
+                      </div>
                     </div>
-                  )}
-                  {liveTranscript && (
-                    <div className={`summary-content ${isRecording ? 'live-mode' : 'markdown'}`}>
-                      {liveTranscript}
-                    </div>
+                  ) : (
+                    <>
+                      {!liveTranscript && !recordedAudio && !isRecording && (
+                        <div className="empty-state-guide">
+                          <h4>📘 使用說明</h4>
+                          <ol>
+                            <li>選擇 <strong>AI 服務供應商</strong>（Agnes AI 3.0+ 或 Google AI Studio，均即時同步最新模型）</li>
+                            <li>若使用 Google AI Studio，貼上 API Key 即自動同步最新可用模型</li>
+                            <li>
+                              選擇錄音模式：<strong>原生音訊直傳</strong>（支援長會議與錄音檔上傳、真實聲紋語者分離）或 <strong>即時語音轉字</strong>
+                            </li>
+                            <li>點擊 <strong>Start</strong> 開始錄音，或點上方 <strong>✏️ 編輯</strong> 直接貼上逐字稿分析</li>
+                            <li>需要開啟下一場會議時，點擊左側 <strong>➕ 開始新會議</strong>（不影響歷史紀錄）</li>
+                          </ol>
+                          <p className="tip">💡 錄音期間系統會自動申請螢幕防休眠（Wake Lock），避免鎖屏中斷收音。</p>
+                        </div>
+                      )}
+                      {liveTranscript && (
+                        <div className={`summary-content ${isRecording ? 'live-mode' : 'markdown'}`}>
+                          {liveTranscript}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </section>
